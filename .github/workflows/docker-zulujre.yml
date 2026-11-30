@@ -106,10 +106,17 @@ jobs:
           java-version: '25'
           base-image: ${{ steps.base.outputs.image }}
 
+      - name: Build Java layer
+        id: jre2
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: '26'
+          base-image: ${{ steps.jre.outputs.image }}
+
       - name: Get versions
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
+          SOURCE_IMAGE: ${{ steps.jre2.outputs.image }}
         run: |
           set -euo pipefail
           docker run --rm "${SOURCE_IMAGE}" versions
@@ -118,10 +125,10 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
+          SOURCE_IMAGE: ${{ steps.jre2.outputs.image }}
           DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/zulujre
-          MAJOR_VERSION: ${{ steps.jre.outputs.major-version }}
-          FULL_VERSION: ${{ steps.jre.outputs.full-version }}
+          MAJOR_VERSION: ${{ steps.jre2.outputs.major-version }}
+          FULL_VERSION: ${{ steps.jre2.outputs.full-version }}
         run: |
           set -euo pipefail
 
@@ -138,7 +145,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
+          SOURCE_IMAGE: ${{ steps.jre2.outputs.image }}
           IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
         run: |
           set -euo pipefail
