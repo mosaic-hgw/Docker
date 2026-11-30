@@ -10,19 +10,20 @@ inputs:
     description: Image reference used by ARG TAG / FROM in Dockerfile.zulujre. For the first layer this is the verified Debian image; for later layers this is the preceding Java layer.
     required: true
   target-image:
-    description: Temporary GHCR image reference for this intermediate layer.
-    required: true
+    description: Local image tag for this intermediate layer.
+    required: false
+    default: temp-build
 
 outputs:
   major-version:
     description: Resolved Zulu JRE major version added by this layer.
-    value: ${{ steps.resolve-version.outputs.major_version }}
+    value: ${{ inputs.java-version }}
   full-version:
     description: Resolved full Zulu JRE version added by this layer.
     value: ${{ steps.resolve-version.outputs.full_version }}
   image:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
-    value: ${{ inputs.target-image }}
+    value: ${{ inputs.target-image }}-${{ github.run_id }}
   digest:
     description: Digest of the multi-architecture intermediate image in GHCR.
     value: ${{ steps.build.outputs.digest }}
@@ -84,7 +85,6 @@ runs:
         fi
 
         echo "Resolved full version: ${version_amd64}"
-        echo "major_version=${JAVA_MAJOR_VERSION}" >> "$GITHUB_OUTPUT"
         echo "full_version=${version_amd64}" >> "$GITHUB_OUTPUT"
 
     - name: Build Java layer
@@ -99,4 +99,4 @@ runs:
         platforms: linux/amd64,linux/arm64
         load: true
         push: false
-        tags: zulujre-build:java${{ inputs.java-version }}-${{ github.run_id }}
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}
