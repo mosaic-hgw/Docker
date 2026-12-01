@@ -1,0 +1,102 @@
+name: Build Zulu JRE layer
+
+description: Resolve the latest full Zulu JRE version for a Java major and build the next multi-arch image layer.
+
+inputs:
+  java-version:
+    description: Java major version to add, for example 21, 25 or 26.
+    required: true
+  base-image:
+    description: Image reference used by ARG TAG / FROM in Dockerfile.zulujre. For the first layer this is the verified Debian image; for later layers this is the preceding Java layer.
+    required: true
+  target-image:
+    description: Local image tag for this intermediate layer.
+    required: false
+    default: temp-build
+
+outputs:
+  major-version:
+    description: Resolved Zulu JRE major version added by this layer.
+    value: ${{ inputs.java-version }}
+  full-version:
+    description: Resolved full Zulu JRE version added by this layer.
+    value: ${{ steps.resolve-version.outputs.full_version }}
+  image:
+    description: Image reference produced by this layer; use it as base-image for the next invocation.
+    value: ${{ inputs.target-image }}-${{ github.run_id }}
+  digest:
+    description: Digest of the multi-architecture intermediate image.
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve full Zulu version
+      id: resolve-version
+      shell: bash
+      env:
+        JAVA_MAJOR_VERSION: ${{ inputs.java-version }}
+      run: |
+        set -euo pipefail
+
+        if [[ ! "${JAVA_MAJOR_VERSION}" =~ ^[0-9]+$ ]]; then
+          echo "ERROR: Invalid Java major version: ${JAVA_MAJOR_VERSION}"
+          exit 1
+        fi
+
+        JAVA_DOWNLOAD_URL="https://cdn.azul.com/zulu/bin/"
+        echo "Resolving latest Zulu JRE version for Java ${JAVA_MAJOR_VERSION}"
+        html="$(curl --fail --silent --show-error --location --retry 3 "${JAVA_DOWNLOAD_URL}")"
+
+        get_version() {
+          local arch="$1"
+          local package
+          package="$(
+            printf '%s\n' "${html}" \
+              | grep -oE "zulu${JAVA_MAJOR_VERSION}\\.[0-9]+(\\.[0-9]+)*-ca-jre${JAVA_MAJOR_VERSION}\\.[0-9]+(\\.[0-9]+)*-linux_${arch}\\.deb" \
+              | sort -ruV \
+              | sed -n '1p' || true
+          )"
+
+          if [[ -n "${package}" ]]; then
+            printf '%s\n' "${package}" \
+              | sed -E "s/^zulu${JAVA_MAJOR_VERSION}\\.[0-9]+(\\.[0-9]+)*-ca-jre([0-9]+(\\.[0-9]+)*)-linux_${arch}\\.deb$/\\2/"
+          fi
+        }
+
+        version_amd64="$(get_version amd64)"
+        version_arm64="$(get_version arm64)"
+
+        if [[ -z "${version_amd64}" ]]; then
+          echo "ERROR: No Zulu package found for amd64 (Java ${JAVA_MAJOR_VERSION})"
+          exit 1
+        fi
+        if [[ -z "${version_arm64}" ]]; then
+          echo "ERROR: No Zulu package found for arm64 (Java ${JAVA_MAJOR_VERSION})"
+          exit 1
+        fi
+
+        echo "Zulu version amd64: ${version_amd64}"
+        echo "Zulu version arm64: ${version_arm64}"
+
+        if [[ "${version_amd64}" != "${version_arm64}" ]]; then
+          echo "ERROR: Different Zulu versions found for amd64 and arm64"
+          exit 1
+        fi
+
+        echo "Resolved full version: ${version_amd64}"
+        echo "full_version=${version_amd64}" >> "$GITHUB_OUTPUT"
+
+    - name: Build Java layer
+      id: build
+      uses: docker/build-push-action@v7
+      with:
+        context: ./image/zulujre
+        file: ./image/zulujre/Dockerfile.zulujre
+        build-args: |
+          TAG=${{ inputs.base-image }}
+          JAVA_VERSION=${{ inputs.java-version }}
+        platforms: linux/amd64,linux/arm64
+        load: true
+        push: false
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}

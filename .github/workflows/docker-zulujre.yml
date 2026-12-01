@@ -7,6 +7,7 @@ on:
     paths:
       - 'image/zulujre/**'
       - '.github/workflows/docker-zulujre.yml'
+      - '.github/actions/template-zulujre/**'
 
   workflow_run:
     workflows:
@@ -15,15 +16,25 @@ on:
       - completed
 
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish image to Docker Hub?'
+        required: false
+        type: boolean
+        default: true
+      tag-latest:
+        description: 'Tag image with latest-tag?'
+        required: false
+        type: boolean
+        default: true
 
 concurrency:
-  group: zulujre-image
+  group: zulujre-image-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  BASE_IMAGE_NAME: "debian"
-  CURRENT_IMAGE_NAME: "zulujre"
-  DOCKERFILE: "Dockerfile.zulujre"
+  BASE_IMAGE_NAME: debian
+  CURRENT_IMAGE_NAME: zulujre
 
 jobs:
   build-and-push:
@@ -36,28 +47,37 @@ jobs:
 
     permissions:
       contents: read
+      packages: write
       id-token: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Set up Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true
+              }
+            }
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.2
 
       - name: Login to Docker Hub
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Resolve and verify base base image
+      - name: Resolve and verify base image
         id: base
         shell: bash
         env:
@@ -67,94 +87,64 @@ jobs:
 
           echo "Resolving ${BASE_IMAGE}:latest"
           digest="$(docker buildx imagetools inspect "${BASE_IMAGE}:latest" | awk '/^Digest:/ && !found { print $2; found=1 }')"
-          if [ -z "${digest}" ]; then
+          if [[ -z "${digest}" ]]; then
             echo "ERROR: Could not determine base image digest"
             exit 1
           fi
 
-          echo "base digest: ${digest}"
+          echo "Base image digest: ${digest}"
           cosign verify \
             --certificate-identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/docker-${{ env.BASE_IMAGE_NAME }}.yml@refs/heads/main" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
             "${BASE_IMAGE}@${digest}"
 
-          echo "base image signature verified successfully."
+          echo "Base image signature verified successfully."
           echo "image=${BASE_IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
-      - name: Get version
-        id: version
+      - name: Build Java layer
+        id: build
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: '25'
+          base-image: ${{ steps.base.outputs.image }}
+
+      - name: Get versions
         shell: bash
+        env:
+          SOURCE_IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker run --platform linux/amd64 --rm "${SOURCE_IMAGE}" versions
+          echo '-------------------------------------'
+          docker run --platform linux/arm64 --rm "${SOURCE_IMAGE}" versions
+
+      - name: Push complete multi-Java image to Docker Hub
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        shell: bash
+        env:
+          SOURCE_IMAGE: ${{ steps.build.outputs.image }}
+          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/zulujre
+          MAJOR_VERSION: ${{ steps.build.outputs.major-version }}
+          FULL_VERSION: ${{ steps.build.outputs.full-version }}
+          TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
         run: |
           set -euo pipefail
 
-          if [ -n "${JAVA_VERSION:-}" ]; then
-            echo "Using JAVA_VERSION from environment: ${JAVA_VERSION}"
-          else
-            JAVA_VERSION=$(grep -E '^ARG JAVA_VERSION=' image/${{ env.CURRENT_IMAGE_NAME }}/${{ env.DOCKERFILE }} \
-              | sed -E 's/^ARG JAVA_VERSION="?([^"]+)"?/\1/' \
-              | head -n1)
-            echo "Using JAVA_VERSION from Dockerfile: ${JAVA_VERSION}"
+          docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:${FULL_VERSION}"
+          docker image push "${DESTINATION_IMAGE}:${FULL_VERSION}"
+
+          docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
+          docker image push "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
+
+          if [ "${TAG_LATEST}" = "true" ]; then
+            docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:latest"
+            docker image push "${DESTINATION_IMAGE}:latest"
           fi
-
-          JAVA_DOWNLOAD_URL="https://cdn.azul.com/zulu/bin/"
-          echo "Java major version: ${JAVA_VERSION}"
-
-          html=$(curl -fsSL "${JAVA_DOWNLOAD_URL}")
-
-          get_version() {
-            local arch="$1"
-            echo "$html" |
-              grep -oE "zulu${JAVA_VERSION}\.[0-9\.]+-ca-jre${JAVA_VERSION}\.[0-9\.]+-linux_${arch}\.deb" |
-              sort -ruV |
-              head -n1 |
-              sed -E "s/^zulu${JAVA_VERSION}\.[0-9\.]+-ca-jre([0-9]+(\.[0-9]+)*)-linux_${arch}\.deb$/\1/"
-          }
-
-          version_amd64=$(get_version "amd64")
-          version_arm64=$(get_version "arm64")
-
-          if [ -z "${version_amd64}" ]; then
-            echo "ERROR: No Zulu package found for amd64"
-            exit 1
-          elif [ -z "${version_arm64}" ]; then
-            echo "ERROR: No Zulu package found for arm64"
-            exit 1
-          fi
-
-          echo "Zulu version amd64: ${version_amd64}"
-          echo "Zulu version arm64: ${version_arm64}"
-
-          if [ "${version_amd64}" != "${version_arm64}" ]; then
-            echo "ERROR: Different Zulu versions for amd64 and arm64!"
-            exit 1
-          fi
-
-          majorversion="${version_amd64%%.*}"
-
-          echo "Full version: ${version_amd64}"
-          echo "Major version: ${majorversion}"
-
-          echo "fullversion=${version_amd64}" >> "$GITHUB_OUTPUT"
-          echo "majorversion=${majorversion}" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: ./image/${{ env.CURRENT_IMAGE_NAME }}
-          file: ./image/${{ env.CURRENT_IMAGE_NAME }}/${{ env.DOCKERFILE }}
-          build-args: |
-            TAG=${{ steps.base.outputs.image }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          pull: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}:${{ steps.version.outputs.fullversion }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}:${{ steps.version.outputs.majorversion }}
 
       - name: Sign multi-arch image
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        shell: bash
         env:
           IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
           DIGEST: ${{ steps.build.outputs.digest }}
