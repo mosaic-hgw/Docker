@@ -26,7 +26,7 @@ on:
         description: 'Tag image with latest-tag?'
         required: false
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: zulujre-image-${{ github.event_name }}-${{ github.ref }}
@@ -103,16 +103,16 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       - name: Build Java layer
-        id: jre
+        id: build
         uses: ./.github/actions/template-zulujre
         with:
-          java-version: '26'
+          java-version: '25'
           base-image: ${{ steps.base.outputs.image }}
 
       - name: Get versions
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
+          SOURCE_IMAGE: ${{ steps.build.outputs.image }}
         run: |
           set -euo pipefail
           docker run --platform linux/amd64 --rm "${SOURCE_IMAGE}" versions
@@ -123,10 +123,10 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
+          SOURCE_IMAGE: ${{ steps.build.outputs.image }}
           DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/zulujre
-          MAJOR_VERSION: ${{ steps.jre.outputs.major-version }}
-          FULL_VERSION: ${{ steps.jre.outputs.full-version }}
+          MAJOR_VERSION: ${{ steps.build.outputs.major-version }}
+          FULL_VERSION: ${{ steps.build.outputs.full-version }}
           TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
         run: |
           set -euo pipefail
@@ -137,7 +137,7 @@ jobs:
           docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
           docker image push "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
 
-          if [ ${TAG_LATEST} ]; then
+          if [ "${TAG_LATEST}" = "true" ]; then
             docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:latest"
             docker image push "${DESTINATION_IMAGE}:latest"
           fi
@@ -146,19 +146,9 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.jre.outputs.image }}
           IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          DIGEST: ${{ steps.jre.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          
-          digest="$(docker buildx imagetools inspect "${SOURCE_IMAGE}" | awk '/^Digest:/ && !found { print $2; found=1 }')"
-
-          if [[ -z "${digest}" ]]; then
-            echo "ERROR: Could not determine final image digest"
-            exit 1
-          fi
-
           echo "Signing ${IMAGE}@${DIGEST}"
-          echo "Signing ${IMAGE}@${digest}"
-          #cosign sign --yes "${IMAGE}@${digest}"
+          cosign sign --yes "${IMAGE}@${DIGEST}"
