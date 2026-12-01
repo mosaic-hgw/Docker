@@ -1,6 +1,6 @@
 name: Build Zulu JRE layer
 
-description: Resolve the latest full Zulu JRE version for a Java major and build the next multi-arch image layer. Publishes the intermediate layer to GHCR, never to Docker Hub.
+description: Resolve the latest full Zulu JRE version for a Java major and build the next multi-arch image layer.
 
 inputs:
   java-version:
@@ -25,7 +25,7 @@ outputs:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
     value: ${{ inputs.target-image }}-${{ github.run_id }}
   digest:
-    description: Digest of the multi-architecture intermediate image in GHCR.
+    description: Digest of the multi-architecture intermediate image.
     value: ${{ steps.build.outputs.digest }}
 
 runs:
