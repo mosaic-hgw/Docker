@@ -126,6 +126,10 @@ jobs:
           echo '-------------------------------------'
           docker run --platform linux/arm64 --rm "${SOURCE_IMAGE}" versions
           echo '-------------------------------------'
+          echo "steps.base.outputs.image: ${{ steps.base.outputs.image }}"
+          echo "steps.build-jre.outputs.image: ${{ steps.build-jre.outputs.image }}"
+          echo "steps.build-jmeter.outputs.image: ${{ steps.build-jmeter.outputs.image }}"
+          echo "SOURCE_IMAGE: ${SOURCE_IMAGE}"
           echo "LAST_IMAGE_NAME: ${{ env.LAST_IMAGE_NAME }}"
           echo "LAST_IMAGE_DIGEST: ${{ env.LAST_IMAGE_DIGEST }}"
 

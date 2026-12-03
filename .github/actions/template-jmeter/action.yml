@@ -61,5 +61,5 @@ runs:
     - name: Export resulting base image
       shell: bash
       run: |
-        echo "LAST_BASE_IMAGE=${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}" >> "$GITHUB_ENV"
+        echo "LAST_IMAGE_NAME=${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}" >> "$GITHUB_ENV"
         echo "LAST_IMAGE_DIGEST=${{ steps.build.outputs.digest }}" >> "$GITHUB_ENV"
