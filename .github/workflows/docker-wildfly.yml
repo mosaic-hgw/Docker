@@ -17,6 +17,15 @@ on:
 
   workflow_dispatch:
     inputs:
+      wildfly-version:
+        description: 'Which version of WildFly should be built?'
+        required: true
+        type: choice
+        options:
+          - "38"
+          - "40"
+          - "42"
+        default: "42"
       publish:
         description: 'Publish image to Docker Hub?'
         required: false
@@ -35,7 +44,6 @@ concurrency:
 env:
   BASE_IMAGE_NAME: zulujre
   CURRENT_IMAGE_NAME: wildfly
-  WILDFLY_VERSION: 42
 
 jobs:
   build-and-push:
@@ -107,7 +115,7 @@ jobs:
         id: build
         uses: ./.github/actions/template-wildfly
         with:
-          wildfly-version: ${{ env.WILDFLY_VERSION }}
+          wildfly-version: ${{ inputs.wildfly-version }}
           base-image: ${{ steps.base.outputs.image }}
 
       - name: Get versions
