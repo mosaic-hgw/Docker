@@ -1,0 +1,235 @@
+name: Build and push wildfly-image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/docker-wildfly-test.yml'
+
+  workflow_run:
+    workflows:
+      - Build and push wildfly-image
+    types:
+      - completed
+
+  workflow_dispatch:
+    inputs:
+      jre-21:
+        description: 'Install ZuluJRE:21?'
+        type: boolean
+        default: true
+      #jre-25:
+      #  description: 'Install ZuluJRE:25?'
+      #  type: boolean
+      #  default: false
+      jre-26:
+        description: 'Install ZuluJRE:26?'
+        type: boolean
+        default: true
+      jre-27:
+        description: 'Install ZuluJRE:27?'
+        type: boolean
+        default: true
+      wildfly-38:
+        description: 'Install WildFly:38?'
+        type: boolean
+        default: false
+      wildfly-40:
+        description: 'Install WildFly:40?'
+        type: boolean
+        default: true
+      #wildfly-42:
+      #  description: 'Install WildFly:42?'
+      #  type: boolean
+      #  default: false
+      publish:
+        description: 'Publish image to Docker Hub?'
+        type: boolean
+        default: false
+      tag-latest:
+        description: 'Tag image with latest-tag?'
+        type: boolean
+        default: false
+
+concurrency:
+  group: wildfly-test-image-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_IMAGE_NAME: wildfly
+  CURRENT_IMAGE_NAME: wildfly-test
+  JRE21_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-21 || true }}
+  JRE25_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-25 }}
+  JRE26_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-26 || true }}
+  JRE27_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-27 || true }}
+  WF38_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-38 }}
+  WF40_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-40 }}
+  WF42_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-42 }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-26.04
+    environment: docker
+
+    if: >
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true
+              }
+            }
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.2
+
+      - name: Login to Docker Hub
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Resolve and verify base image
+        id: base
+        shell: bash
+        env:
+          BASE_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.BASE_IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+
+          echo "Resolving ${BASE_IMAGE}:latest"
+          digest="$(docker buildx imagetools inspect "${BASE_IMAGE}:latest" | awk '/^Digest:/ && !found { print $2; found=1 }')"
+          if [[ -z "${digest}" ]]; then
+            echo "ERROR: Could not determine base image digest"
+            exit 1
+          fi
+
+          echo "Base image digest: ${digest}"
+          cosign verify \
+            --certificate-identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/docker-${{ env.BASE_IMAGE_NAME }}.yml@refs/heads/main" \
+            --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
+            "${BASE_IMAGE}@${digest}"
+
+          echo "Base image signature verified successfully."
+          echo "image=${BASE_IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Initialize base image
+        run: echo "LAST_IMAGE_NAME=${{ steps.base.outputs.image }}" >> "$GITHUB_ENV"
+
+      - name: Build JRE:21 layer
+        if: ${{ env.JRE21_INSTALL == 'true' }}
+        id: build-jre21
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: 21
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build JRE:25 layer
+        if: ${{ env.JRE25_INSTALL == 'true' }}
+        id: build-jre25
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: 25
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build JRE:27 layer
+        if: ${{ env.JRE27_INSTALL == 'true' }}
+        id: build-jre27
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: 27
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build JRE:26 layer
+        if: ${{ env.JRE26_INSTALL == 'true' }}
+        id: build-jre26
+        uses: ./.github/actions/template-zulujre
+        with:
+          java-version: 26
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build Wildfly:38 layer
+        if: ${{ env.WF3_INSTALL == 'true' }}
+        id: build-wf38
+        uses: ./.github/actions/template-wildfly
+        with:
+          wildfly-version: 38
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build Wildfly:40 layer
+        if: ${{ env.WF40_INSTALL == 'true' }}
+        id: build-wf40
+        uses: ./.github/actions/template-wildfly
+        with:
+          wildfly-version: 40
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build Wildfly:42 layer
+        if: ${{ env.WF42_INSTALL == 'true' }}
+        id: build-wf42
+        uses: ./.github/actions/template-wildfly
+        with:
+          wildfly-version: 42
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Build JMeter layer
+        id: build-jmeter
+        uses: ./.github/actions/template-jmeter
+        with:
+          base-image: ${{ env.LAST_IMAGE_NAME }}
+
+      - name: Get versions
+        shell: bash
+        env:
+          SOURCE_IMAGE: ${{ env.LAST_IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+          docker run --platform linux/amd64 --rm "${SOURCE_IMAGE}" versions
+          echo '-------------------------------------'
+          docker run --platform linux/arm64 --rm "${SOURCE_IMAGE}" versions
+
+      - name: Push complete multi-arch image to Docker Hub
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        shell: bash
+        env:
+          SOURCE_IMAGE: ${{ env.LAST_IMAGE_NAME }}
+          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
+          TAG_LATEST: ${{ github.event_name == 'workflow_dispatch' && inputs.tag-latest }}
+        run: |
+          set -euo pipefail
+
+          if [ "${TAG_LATEST}" = "true" ]; then
+            docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:latest"
+            #docker image push "${DESTINATION_IMAGE}:latest"
+          fi
+
+      - name: Sign multi-arch image
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        shell: bash
+        env:
+          IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
+          DIGEST: ${{ env.LAST_IMAGE_DIGEST }}
+        run: |
+          set -euo pipefail
+          echo "Signing ${IMAGE}@${DIGEST}"
+          cosign sign --yes "${IMAGE}@${DIGEST}"
