@@ -44,6 +44,7 @@ concurrency:
 env:
   BASE_IMAGE_NAME: zulujre
   CURRENT_IMAGE_NAME: wildfly
+  WILDFLY_VERSION: ${{ inputs.wildfly-version || '42' }}
 
 jobs:
   build-and-push:
@@ -115,7 +116,7 @@ jobs:
         id: build
         uses: ./.github/actions/template-wildfly
         with:
-          wildfly-version: ${{ inputs.wildfly-version }}
+          wildfly-version: ${{ env.WILDFLY_VERSION }}
           base-image: ${{ steps.base.outputs.image }}
 
       - name: Get versions
