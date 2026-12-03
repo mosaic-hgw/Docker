@@ -34,15 +34,13 @@ runs:
     - name: Resolve full version
       id: version
       shell: bash
-      env:
-        DOCKERFILE: Dockerfile.wildfly.${{ inputs.wildfly-version }}
       run: |
         set -euo pipefail
     
-        majorversion=$(grep -E '^ARG WILDFLY_VERSION=' image/wildfly/${DOCKERFILE} \
+        majorversion=$(grep -E '^ARG WILDFLY_VERSION=' image/wildfly/Dockerfile.wildfly.${{ inputs.wildfly-version }} \
           | sed -E 's/^ARG WILDFLY_VERSION="?([0-9]+)\..*"?/\1/' \
           | head -n1)
-        fullversion=${majorversion}-$(grep -E '^ARG DATE_YMD=' image/wildfly/${DOCKERFILE} \
+        fullversion=${majorversion}-$(grep -E '^ARG DATE_YMD=' image/wildfly/Dockerfile.wildfly.${{ inputs.wildfly-version }} \
           | sed -E 's/^ARG DATE_YMD="?([^"]+)"?/\1/' \
           | head -n1)
 
@@ -55,11 +53,9 @@ runs:
     - name: Build
       id: build
       uses: docker/build-push-action@v7
-      env:
-        DOCKERFILE: Dockerfile.wildfly.${{ inputs.wildfly-version }}
       with:
         context: ./image/wildfly
-        file: ./image/wildfly/${DOCKERFILE}
+        file: ./image/wildfly/Dockerfile.wildfly.${{ inputs.wildfly-version }}
         build-args: |
           TAG=${{ inputs.base-image }}
         platforms: linux/amd64,linux/arm64
