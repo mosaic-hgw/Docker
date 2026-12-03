@@ -20,7 +20,7 @@ outputs:
     value: ${{ inputs.java-version }}
   full-version:
     description: Resolved full version added by this layer.
-    value: ${{ steps.resolve-version.outputs.full_version }}
+    value: ${{ steps.version.outputs.full_version }}
   image:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
     value: ${{ inputs.target-image }}-${{ github.run_id }}
@@ -32,7 +32,7 @@ runs:
   using: composite
   steps:
     - name: Resolve full version
-      id: resolve-version
+      id: version
       shell: bash
       env:
         JAVA_MAJOR_VERSION: ${{ inputs.java-version }}

@@ -106,7 +106,7 @@ jobs:
         id: build
         uses: ./.github/actions/template-zulujre
         with:
-          java-version: '25'
+          java-version: 25
           base-image: ${{ steps.base.outputs.image }}
 
       - name: Get versions
@@ -124,7 +124,7 @@ jobs:
         shell: bash
         env:
           SOURCE_IMAGE: ${{ steps.build.outputs.image }}
-          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/zulujre
+          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
           MAJOR_VERSION: ${{ steps.build.outputs.major-version }}
           FULL_VERSION: ${{ steps.build.outputs.full-version }}
           TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
