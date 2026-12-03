@@ -1,0 +1,68 @@
+name: Build Wildfly layer
+
+description: Resolve the version and build the next multi-arch image layer.
+
+inputs:
+  wildfly-version:
+    description: Wildfly major version to add, for example 38, 41 or 42.
+    required: true
+  base-image:
+    description: Image reference used by ARG TAG / FROM in dockerfile.
+    required: true
+  target-image:
+    description: Local image tag for this intermediate layer.
+    required: false
+    default: temp-build
+
+outputs:
+  major-version:
+    description: Resolved major version added by this layer.
+    value: ${{ steps.version.outputs.major_version }}
+  full-version:
+    description: Resolved full version added by this layer.
+    value: ${{ steps.version.outputs.full_version }}
+  image:
+    description: Image reference produced by this layer; use it as base-image for the next invocation.
+    value: ${{ inputs.target-image }}-${{ github.run_id }}
+  digest:
+    description: Digest of the multi-architecture intermediate image.
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve full version
+      id: version
+      shell: bash
+      env:
+        DOCKERFILE: Dockerfile.wildfly.${{ inputs.wildfly-version }}
+      run: |
+        set -euo pipefail
+    
+        majorversion=$(grep -E '^ARG WILDFLY_VERSION=' image/wildfly/${DOCKERFILE} \
+          | sed -E 's/^ARG WILDFLY_VERSION="?([0-9]+)\..*"?/\1/' \
+          | head -n1)
+        fullversion=${majorversion}-$(grep -E '^ARG DATE_YMD=' image/wildfly/${DOCKERFILE} \
+          | sed -E 's/^ARG DATE_YMD="?([^"]+)"?/\1/' \
+          | head -n1)
+
+        echo "WildFly full version: ${fullversion}"
+        echo "WildFly major version: ${majorversion}"
+
+        echo "full_version=${fullversion}" >> "$GITHUB_OUTPUT"
+        echo "major_version=${majorversion}" >> "$GITHUB_OUTPUT"
+
+    - name: Build
+      id: build
+      uses: docker/build-push-action@v7
+      env:
+        DOCKERFILE: Dockerfile.wildfly.${{ inputs.wildfly-version }}
+      with:
+        context: ./image/wildfly
+        file: ./image/wildfly/${DOCKERFILE}
+        build-args: |
+          TAG=${{ inputs.base-image }}
+        platforms: linux/amd64,linux/arm64
+        load: true
+        push: false
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}

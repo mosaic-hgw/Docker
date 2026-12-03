@@ -22,7 +22,7 @@ on:
         description: 'Publish image to Docker Hub?'
         required: false
         type: boolean
-        default: false
+        default: true
       tag-latest:
         description: 'Tag image with latest-tag?'
         required: false
