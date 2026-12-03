@@ -12,7 +12,7 @@ inputs:
   target-image:
     description: Local image tag for this intermediate layer.
     required: false
-    default: temp-zulujre-build-${{ github.run_id }}:${{ inputs.java-version }}
+    default: temp-zulujre-build
 
 outputs:
   major-version:
@@ -23,7 +23,7 @@ outputs:
     value: ${{ steps.version.outputs.full_version }}
   image:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
-    value: ${{ inputs.target-image }}
+    value: ${{ inputs.target-image }}-${{ github.run_id }}:${{ inputs.java-version }}
   digest:
     description: Digest of the multi-architecture intermediate image.
     value: ${{ steps.build.outputs.digest }}
@@ -98,4 +98,4 @@ runs:
         platforms: linux/amd64,linux/arm64
         load: true
         push: false
-        tags: ${{ inputs.target-image }}
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}:${{ inputs.java-version }}
