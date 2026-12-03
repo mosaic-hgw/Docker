@@ -1,0 +1,59 @@
+name: Build Apache JMeter layer
+
+description: Resolve the version and build the next multi-arch image layer.
+
+inputs:
+  base-image:
+    description: Image reference used by ARG TAG / FROM in dockerfile.
+    required: true
+  target-image:
+    description: Local image tag for this intermediate layer.
+    required: false
+    default: temp-build
+
+outputs:
+  major-version:
+    description: Resolved major version added by this layer.
+    value: ${{ steps.version.outputs.major_version }}
+  full-version:
+    description: Resolved full version added by this layer.
+    value: ${{ steps.version.outputs.full_version }}
+  image:
+    description: Image reference produced by this layer; use it as base-image for the next invocation.
+    value: ${{ inputs.target-image }}-${{ github.run_id }}
+  digest:
+    description: Digest of the multi-architecture intermediate image.
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve full version
+      id: version
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        fullversion=$(grep -E '^ARG JMETER_VERSION=' image/jmeter/Dockerfile.jmeter.5 \
+          | sed -E 's/^ARG JMETER_VERSION="?([0-9\.]+)"?/\1/' \
+          | head -n1)
+        majorversion="${fullversion%%.*}"
+
+        echo "JMeter full version: ${fullversion}"
+        echo "JMeter major version: ${majorversion}"
+
+        echo "full_version=${fullversion}" >> "$GITHUB_OUTPUT"
+        echo "major_version=${majorversion}" >> "$GITHUB_OUTPUT"
+
+    - name: Build
+      id: build
+      uses: docker/build-push-action@v7
+      with:
+        context: ./image/jmeter
+        file: ./image/jmeter/Dockerfile.jmeter.5
+        build-args: |
+          TAG=${{ inputs.base-image }}
+        platforms: linux/amd64,linux/arm64
+      load: true
+      push: false
+      tags: ${{ inputs.target-image }}-${{ github.run_id }}
