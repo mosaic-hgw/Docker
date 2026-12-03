@@ -103,41 +103,36 @@ jobs:
           echo "image=${BASE_IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
+      - name: Initialize base image
+        run: echo "LAST_IMAGE_NAME=${{ steps.base.outputs.image }}" >> "$GITHUB_ENV"
+
       - name: Build Java layer
         id: build-jre
         uses: ./.github/actions/template-zulujre
         with:
           java-version: '21'
-          base-image: ${{ steps.base.outputs.image }}
+          base-image: ${{ env.LAST_IMAGE_NAME }}
 
       - name: Build JMeter layer
         id: build-jmeter
         uses: ./.github/actions/template-jmeter
         with:
-          base-image: ${{ steps.build-jre.outputs.image }}
+          base-image: ${{ env.LAST_IMAGE_NAME }}
 
       - name: Get versions
         shell: bash
-        env:
-          SOURCE_IMAGE: ${{ steps.build-jmeter.outputs.image }}
         run: |
           set -euo pipefail
-          docker run --platform linux/amd64 --rm "${SOURCE_IMAGE}" versions
-          echo '-------------------------------------'
-          docker run --platform linux/arm64 --rm "${SOURCE_IMAGE}" versions
-          echo '-------------------------------------'
-          echo "steps.base.outputs.image: ${{ steps.base.outputs.image }}"
-          echo "steps.build-jre.outputs.image: ${{ steps.build-jre.outputs.image }}"
-          echo "steps.build-jmeter.outputs.image: ${{ steps.build-jmeter.outputs.image }}"
-          echo "SOURCE_IMAGE: ${SOURCE_IMAGE}"
           echo "LAST_IMAGE_NAME: ${{ env.LAST_IMAGE_NAME }}"
-          echo "LAST_IMAGE_DIGEST: ${{ env.LAST_IMAGE_DIGEST }}"
+          echo '-------------------------------------'
+          docker run --platform linux/amd64 --rm "${{ env.LAST_IMAGE_NAME }}" versions
+          echo '-------------------------------------'
+          docker run --platform linux/arm64 --rm "${{ env.LAST_IMAGE_NAME }}" versions
 
       - name: Push complete multi-arch image to Docker Hub
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ steps.build-jmeter.outputs.image }}
           DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
           MAJOR_VERSION: ${{ steps.build-jmeter.outputs.major-version }}
           FULL_VERSION: ${{ steps.build-jmeter.outputs.full-version }}
@@ -145,14 +140,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:${FULL_VERSION}"
+          docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:${FULL_VERSION}"
           docker image push "${DESTINATION_IMAGE}:${FULL_VERSION}"
 
-          docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
+          docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
           docker image push "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
 
           if [ "${TAG_LATEST}" = "true" ]; then
-            docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:latest"
+            docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:latest"
             docker image push "${DESTINATION_IMAGE}:latest"
           fi
 
@@ -161,8 +156,7 @@ jobs:
         shell: bash
         env:
           IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          DIGEST: ${{ steps.build-jmeter.outputs.digest }}
         run: |
           set -euo pipefail
-          echo "Signing ${IMAGE}@${DIGEST}"
-          cosign sign --yes "${IMAGE}@${DIGEST}"
+          echo "Signing ${IMAGE}@${{ env.LAST_IMAGE_DIGEST }}"
+          cosign sign --yes "${IMAGE}@${{ env.LAST_IMAGE_DIGEST }}"
