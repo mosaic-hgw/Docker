@@ -17,13 +17,13 @@ inputs:
 outputs:
   major-version:
     description: Resolved major version added by this layer.
-    value: ${{ inputs.java-version }}
+    value: ${{ steps.version.outputs.major_version }}
   full-version:
     description: Resolved full version added by this layer.
     value: ${{ steps.version.outputs.full_version }}
   image:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
-    value: ${{ inputs.target-image }}-${{ github.run_id }}:${{ inputs.java-version }}
+    value: ${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}
   digest:
     description: Digest of the multi-architecture intermediate image.
     value: ${{ steps.build.outputs.digest }}
@@ -86,6 +86,7 @@ runs:
 
         echo "Resolved full version: ${version_amd64}"
         echo "full_version=${version_amd64}" >> "$GITHUB_OUTPUT"
+        echo "major_version=${JAVA_MAJOR_VERSION}" >> "$GITHUB_OUTPUT"
 
     - name: Build
       id: build
@@ -98,4 +99,10 @@ runs:
         platforms: linux/amd64,linux/arm64
         load: true
         push: false
-        tags: ${{ inputs.target-image }}-${{ github.run_id }}:${{ inputs.java-version }}
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}
+
+    - name: Export resulting base image
+      shell: bash
+      run: |
+        echo "LAST_IMAGE_NAME=${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}" >> "$GITHUB_ENV"
+        echo "LAST_IMAGE_DIGEST=${{ steps.build.outputs.digest }}" >> "$GITHUB_ENV"

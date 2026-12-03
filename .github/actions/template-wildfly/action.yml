@@ -12,7 +12,7 @@ inputs:
   target-image:
     description: Local image tag for this intermediate layer.
     required: false
-    default: temp-build
+    default: temp-wildfly-build
 
 outputs:
   major-version:
@@ -23,7 +23,7 @@ outputs:
     value: ${{ steps.version.outputs.full_version }}
   image:
     description: Image reference produced by this layer; use it as base-image for the next invocation.
-    value: ${{ inputs.target-image }}-${{ github.run_id }}
+    value: ${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}
   digest:
     description: Digest of the multi-architecture intermediate image.
     value: ${{ steps.build.outputs.digest }}
@@ -61,4 +61,10 @@ runs:
         platforms: linux/amd64,linux/arm64
         load: true
         push: false
-        tags: ${{ inputs.target-image }}-${{ github.run_id }}
+        tags: ${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}
+
+    - name: Export resulting base image
+      shell: bash
+      run: |
+        echo "LAST_BASE_IMAGE=${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}" >> "$GITHUB_ENV"
+        echo "LAST_IMAGE_DIGEST=${{ steps.build.outputs.digest }}" >> "$GITHUB_ENV"
