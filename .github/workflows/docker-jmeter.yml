@@ -131,7 +131,7 @@ jobs:
         shell: bash
         env:
           SOURCE_IMAGE: ${{ steps.build-jmeter.outputs.image }}
-          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/zulujre
+          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
           MAJOR_VERSION: ${{ steps.build-jmeter.outputs.major-version }}
           FULL_VERSION: ${{ steps.build-jmeter.outputs.full-version }}
           TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
