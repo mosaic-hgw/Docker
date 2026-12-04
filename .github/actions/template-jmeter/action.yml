@@ -55,6 +55,7 @@ runs:
           TAG=${{ inputs.base-image }}
         platforms: linux/amd64,linux/arm64
         load: true
+        provenance: false
         push: false
         tags: ${{ inputs.target-image }}-${{ github.run_id }}:${{ steps.version.outputs.major_version }}
 
