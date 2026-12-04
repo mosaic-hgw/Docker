@@ -19,10 +19,10 @@ on:
         description: 'Install ZuluJRE:21?'
         type: boolean
         default: true
-      #jre-25:
-      #  description: 'Install ZuluJRE:25?'
-      #  type: boolean
-      #  default: false
+      jre-25:
+        description: 'Install ZuluJRE:25?'
+        type: boolean
+        default: false
       jre-26:
         description: 'Install ZuluJRE:26?'
         type: boolean
@@ -39,10 +39,10 @@ on:
         description: 'Install WildFly:40?'
         type: boolean
         default: true
-      #wildfly-42:
-      #  description: 'Install WildFly:42?'
-      #  type: boolean
-      #  default: false
+      wildfly-42:
+        description: 'Install WildFly:42?'
+        type: boolean
+        default: false
       publish:
         description: 'Publish image to Docker Hub?'
         type: boolean
@@ -59,10 +59,12 @@ concurrency:
 env:
   BASE_IMAGE_NAME: wildfly
   CURRENT_IMAGE_NAME: wildfly-test
-  JRE21_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-21 || true }}
-  JRE25_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-25 }}
-  JRE26_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-26 || true }}
-  JRE27_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-27 || true }}
+  # JRE
+  JRE21_INSTALL: ${{ github.event_name != 'workflow_dispatch' || inputs.jre-21 }}   # default: true
+  JRE25_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.jre-25 }}   # default: false
+  JRE26_INSTALL: ${{ github.event_name != 'workflow_dispatch' || inputs.jre-26 }}
+  JRE27_INSTALL: ${{ github.event_name != 'workflow_dispatch' || inputs.jre-27 }}
+  # WildFly
   WF38_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-38 }}
   WF40_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-40 }}
   WF42_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.wildfly-42 }}
@@ -101,12 +103,20 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.2
 
-      - name: Login to Docker Hub
+      #- name: Login to Docker Hub
+      #  if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+      #  uses: docker/login-action@v4
+      #  with:
+      #    username: ${{ secrets.DOCKERHUB_USERNAME }}
+      #    password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GHCR
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve and verify base image
         id: base
@@ -130,11 +140,8 @@ jobs:
             "${BASE_IMAGE}@${digest}"
 
           echo "Base image signature verified successfully."
-          echo "image=${BASE_IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-
-      - name: Initialize base image
-        run: echo "LAST_IMAGE_NAME=${{ steps.base.outputs.image }}" >> "$GITHUB_ENV"
+          echo "LAST_IMAGE_NAME=${BASE_IMAGE}@${digest}" >> "$GITHUB_ENV"
+          echo "LAST_IMAGE_DIGEST=${digest}" >> "$GITHUB_ENV"
 
       - name: Build JRE:21 layer
         if: ${{ env.JRE21_INSTALL == 'true' }}
@@ -169,7 +176,7 @@ jobs:
           base-image: ${{ env.LAST_IMAGE_NAME }}
 
       - name: Build Wildfly:38 layer
-        if: ${{ env.WF3_INSTALL == 'true' }}
+        if: ${{ env.WF38_INSTALL == 'true' }}
         id: build-wf38
         uses: ./.github/actions/template-wildfly
         with:
@@ -200,36 +207,37 @@ jobs:
 
       - name: Get versions
         shell: bash
-        env:
-          SOURCE_IMAGE: ${{ env.LAST_IMAGE_NAME }}
         run: |
           set -euo pipefail
-          docker run --platform linux/amd64 --rm "${SOURCE_IMAGE}" versions
+          echo "LAST_IMAGE_NAME: ${{ env.LAST_IMAGE_NAME }}"
           echo '-------------------------------------'
-          docker run --platform linux/arm64 --rm "${SOURCE_IMAGE}" versions
+          docker run --platform linux/amd64 --rm "${{ env.LAST_IMAGE_NAME }}" versions
+          echo '-------------------------------------'
+          docker run --platform linux/arm64 --rm "${{ env.LAST_IMAGE_NAME }}" versions
 
-      - name: Push complete multi-arch image to Docker Hub
+      - name: Push complete multi-arch image
+        id: push
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         shell: bash
         env:
-          SOURCE_IMAGE: ${{ env.LAST_IMAGE_NAME }}
-          DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          TAG_LATEST: ${{ github.event_name == 'workflow_dispatch' && inputs.tag-latest }}
+          #DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
+          DESTINATION_IMAGE: ghcr.io/${GITHUB_REPOSITORY_OWNER}/${{ env.CURRENT_IMAGE_NAME }}
+          TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
         run: |
           set -euo pipefail
-
-          if [ "${TAG_LATEST}" = "true" ]; then
-            docker image tag "${SOURCE_IMAGE}" "${DESTINATION_IMAGE}:latest"
-            #docker image push "${DESTINATION_IMAGE}:latest"
+      
+          if [[ "${TAG_LATEST}" == "true" ]]; then
+            docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:latest"
+            docker image push "${DESTINATION_IMAGE}:latest"
           fi
 
       - name: Sign multi-arch image
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         shell: bash
         env:
-          IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          DIGEST: ${{ env.LAST_IMAGE_DIGEST }}
+          #IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
+          IMAGE: ghcr.io/${GITHUB_REPOSITORY_OWNER}/${{ env.CURRENT_IMAGE_NAME }}
         run: |
           set -euo pipefail
-          echo "Signing ${IMAGE}@${DIGEST}"
-          cosign sign --yes "${IMAGE}@${DIGEST}"
+          echo "Signing ${IMAGE}@${{ env.LAST_IMAGE_DIGEST }}"
+          cosign sign --yes "${IMAGE}@${{ env.LAST_IMAGE_DIGEST }}"

@@ -28,12 +28,10 @@ on:
         default: "42"
       publish:
         description: 'Publish image to Docker Hub?'
-        required: false
         type: boolean
         default: true
       tag-latest:
         description: 'Tag image with latest-tag?'
-        required: false
         type: boolean
         default: true
 
@@ -109,15 +107,15 @@ jobs:
             "${BASE_IMAGE}@${digest}"
 
           echo "Base image signature verified successfully."
-          echo "image=${BASE_IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "LAST_IMAGE_NAME=${BASE_IMAGE}@${digest}" >> "$GITHUB_ENV"
+          echo "LAST_IMAGE_DIGEST=${digest}" >> "$GITHUB_ENV"
 
       - name: Build Wildfly layer
         id: build
         uses: ./.github/actions/template-wildfly
         with:
           wildfly-version: ${{ env.WILDFLY_VERSION }}
-          base-image: ${{ steps.base.outputs.image }}
+          base-image: ${{ env.LAST_IMAGE_NAME }}
 
       - name: Get versions
         shell: bash
@@ -129,7 +127,8 @@ jobs:
           echo '-------------------------------------'
           docker run --platform linux/arm64 --rm "${{ env.LAST_IMAGE_NAME }}" versions
 
-      - name: Push complete multi-arch image to Docker Hub
+      - name: Push complete multi-arch image
+        id: push
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         shell: bash
         env:
@@ -146,7 +145,7 @@ jobs:
           docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
           docker image push "${DESTINATION_IMAGE}:${MAJOR_VERSION}"
 
-          if [ "${TAG_LATEST}" = "true" ]; then
+          if [[ "${TAG_LATEST}" == "true" ]]; then
             docker image tag "${{ env.LAST_IMAGE_NAME }}" "${DESTINATION_IMAGE}:latest"
             docker image push "${DESTINATION_IMAGE}:latest"
           fi
