@@ -44,7 +44,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: 'Publish image to Docker Hub?'
+        description: 'Publish image to container registry?'
         type: boolean
         default: false
       tag-latest:
@@ -221,7 +221,7 @@ jobs:
         shell: bash
         env:
           #DESTINATION_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          DESTINATION_IMAGE: ghcr.io/${GITHUB_REPOSITORY_OWNER}/${{ env.CURRENT_IMAGE_NAME }}
+          DESTINATION_IMAGE: ghcr.io/${{ github.repository_owner }}/${{ env.CURRENT_IMAGE_NAME }}
           TAG_LATEST: ${{ github.event_name != 'workflow_dispatch' || inputs.tag-latest }}
         run: |
           set -euo pipefail
@@ -236,7 +236,7 @@ jobs:
         shell: bash
         env:
           #IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.CURRENT_IMAGE_NAME }}
-          IMAGE: ghcr.io/${GITHUB_REPOSITORY_OWNER}/${{ env.CURRENT_IMAGE_NAME }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ env.CURRENT_IMAGE_NAME }}
         run: |
           set -euo pipefail
           echo "Signing ${IMAGE}@${{ env.LAST_IMAGE_DIGEST }}"
